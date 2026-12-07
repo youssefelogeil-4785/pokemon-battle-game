@@ -288,6 +288,59 @@ void initialize(Type types[], Move **moves, int *moveCount,
     player2->position.y = 4;
 }
 
+// Returns the Manhattan distance between two board cells.
+// It is the difference in columns plus the difference in rows, with the signs removed.
+int calculateDistance(Position first, Position second) {
+    return abs(first.x - second.x) + abs(first.y - second.y);
+}
+
+// Draws the 10 by 10 board and prints each player's active Pokemon and the distance between them.
+void printBoard(const Player *player1, const Player *player2) {
+    char board[BOARD_SIZE][BOARD_SIZE];
+
+    // Start with every cell empty.
+    for (int row = 0; row < BOARD_SIZE; row++) {
+        for (int column = 0; column < BOARD_SIZE; column++) {
+            board[row][column] = '.';
+        }
+    }
+
+    // Mark where each player stands. The row index comes first, then the column.
+    board[player1->position.y][player1->position.x] = '1';
+    board[player2->position.y][player2->position.x] = '2';
+
+    // Print the column numbers across the top.
+    printf("   ");
+    for (int column = 0; column < BOARD_SIZE; column++) {
+        printf("%d ", column);
+    }
+    printf("\n");
+
+    // Print each row with its row number on the left.
+    for (int row = 0; row < BOARD_SIZE; row++) {
+        printf("%2d ", row);
+        for (int column = 0; column < BOARD_SIZE; column++) {
+            printf("%c ", board[row][column]);
+        }
+        printf("\n");
+    }
+
+    printf("\n");
+
+    // The active Pokemon is the one at currentIndex in each player's team.
+    const Pokemon *active1 = &player1->Pokemons[player1->currentIndex];
+    const Pokemon *active2 = &player2->Pokemons[player2->currentIndex];
+
+    // Print each active Pokemon's name, current HP, maximum HP, and position.
+    printf("1: %s HP %d/%d (%d,%d)\n", active1->name, active1->currentHP, active1->maxHP,
+           player1->position.x, player1->position.y);
+    printf("2: %s HP %d/%d (%d,%d)\n", active2->name, active2->currentHP, active2->maxHP,
+           player2->position.x, player2->position.y);
+
+    // The distance between the two players' cells.
+    printf("Distance: %d\n", calculateDistance(player1->position, player2->position));
+}
+
 int main(void) {
     // Seed the random number generator with the current time, so each run picks different Pokemon.
     srand((unsigned int)time(NULL));
