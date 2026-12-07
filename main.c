@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "structs.h"
+#include <time.h>
 
 // Number of attacking types in types.txt. The None type is added separately.
 #define ATTACKING_TYPE_COUNT 18
@@ -120,7 +121,187 @@ void initializeMoves(Move **moves, int *moveCount, const Type types[]) {
     fclose(file);
 }
 
+// Loads pokemon.txt into a Pokemon array allocated with malloc.
+// The file is read twice: first to count the lines, then to load the Pokemon.
+// Each Pokemon also gets four different moves chosen at random from allMoves.
+void initializePokemons(Pokemon **pokemons, int *pokemonCount, const Type types[], const Move allMoves[], int moveCount) {
+    FILE *file = fopen("pokemon.txt", "r");
+    if (file == NULL) {
+        printf("Error: could not open pokemon.txt\n");
+        exit(EXIT_FAILURE);
+    }
+
+    // A Pokemon needs four different moves, so there must be at least four moves to choose from.
+    if (moveCount < MOVE_COUNT) {
+        printf("Error: at least %d moves are needed\n", MOVE_COUNT);
+        fclose(file);
+        exit(EXIT_FAILURE);
+    }
+
+    // First pass: count the lines in the file.
+    char lineBuffer[256];
+    *pokemonCount = 0;
+    while (fgets(lineBuffer, sizeof(lineBuffer), file) != NULL) {
+        (*pokemonCount)++;
+    }
+
+    // Go back to the start of the file for the second pass.
+    rewind(file);
+
+    // Allocate exactly one Pokemon for each line.
+    *pokemons = malloc((size_t)*pokemonCount * sizeof(Pokemon));
+    if (*pokemons == NULL) {
+        printf("Error: could not allocate memory for pokemons\n");
+        fclose(file);
+        exit(EXIT_FAILURE);
+    }
+
+    // Second pass: read each line into one Pokemon.
+    for (int pokemonIndex = 0; pokemonIndex < *pokemonCount; pokemonIndex++) {
+        Pokemon *pokemon = &(*pokemons)[pokemonIndex];
+        char type1Name[TYPE_NAME_LENGTH];
+        char type2Name[TYPE_NAME_LENGTH];
+
+        // Each line has nine values: name, type 1, type 2, maxHP, attack, defense, spAtk, spDef, speed.
+        // %49s and %19s keep each word inside its buffer. %d reads a whole number.
+        if (fscanf(file, "%49s %19s %19s %d %d %d %d %d %d",
+                   pokemon->name, type1Name, type2Name,
+                   &pokemon->maxHP, &pokemon->attack, &pokemon->defense,
+                   &pokemon->spAtk, &pokemon->spDef, &pokemon->speed) != 9) {
+            printf("Error: could not read a Pokemon from pokemon.txt\n");
+            fclose(file);
+            exit(EXIT_FAILURE);
+        }
+
+        // A new Pokemon starts with full health.
+        pokemon->currentHP = pokemon->maxHP;
+
+        // Find the first type in the chart and copy it into the first type slot.
+        int type1Found = 0;
+        for (int typeIndex = 0; typeIndex < ATTACKING_TYPE_COUNT; typeIndex++) {
+            if (strcmp(types[typeIndex].name, type1Name) == 0) {
+                pokemon->types[0] = types[typeIndex];
+                type1Found = 1;
+                break;
+            }
+        }
+        if (!type1Found) {
+            printf("Error: unknown Pokemon type in pokemon.txt: %s\n", type1Name);
+            fclose(file);
+            exit(EXIT_FAILURE);
+        }
+
+        // A dash for type 2 means no second type. That slot gets the name None.
+        // None has no chart of its own, because it is never used as an attacker.
+        if (strcmp(type2Name, "-") == 0) {
+            strcpy(pokemon->types[1].name, "None");
+        } else {
+            int type2Found = 0;
+            for (int typeIndex = 0; typeIndex < ATTACKING_TYPE_COUNT; typeIndex++) {
+                if (strcmp(types[typeIndex].name, type2Name) == 0) {
+                    pokemon->types[1] = types[typeIndex];
+                    type2Found = 1;
+                    break;
+                }
+            }
+            if (!type2Found) {
+                printf("Error: unknown Pokemon type in pokemon.txt: %s\n", type2Name);
+                fclose(file);
+                exit(EXIT_FAILURE);
+            }
+        }
+
+        // Choose four different moves at random.
+        // rand() % moveCount gives a number from 0 to moveCount minus 1.
+        // If a number was already picked for this Pokemon, pick again.
+        int chosenMoveIndices[MOVE_COUNT];
+        for (int moveSlot = 0; moveSlot < MOVE_COUNT; moveSlot++) {
+            int candidateIndex;
+            int isRepeat;
+            do {
+                candidateIndex = rand() % moveCount;
+                isRepeat = 0;
+                for (int earlierSlot = 0; earlierSlot < moveSlot; earlierSlot++) {
+                    if (chosenMoveIndices[earlierSlot] == candidateIndex) {
+                        isRepeat = 1;
+                    }
+                }
+            } while (isRepeat);
+
+            chosenMoveIndices[moveSlot] = candidateIndex;
+            pokemon->moves[moveSlot] = allMoves[candidateIndex];
+        }
+    }
+
+    fclose(file);
+}
+
+// Sets up the whole game: loads the three data files, then builds both players' teams.
+void initialize(Type types[], Move **moves, int *moveCount,
+                Pokemon **pokemons, int *pokemonCount,
+                Player *player1, Player *player2) {
+    // Load the type chart, the moves, and the Pokemon in that order.
+    initializeTypes(types);
+    initializeMoves(moves, moveCount, types);
+    initializePokemons(pokemons, pokemonCount, types, *moves, *moveCount);
+
+    // Both players are handled the same way, so they are stored in an array of pointers.
+    Player *players[2];
+    players[0] = player1;
+    players[1] = player2;
+
+    for (int playerIndex = 0; playerIndex < 2; playerIndex++) {
+        Player *player = players[playerIndex];
+
+        // Give each player a name: "Player 1" or "Player 2".
+        strcpy(player->name, playerIndex == 0 ? "Player 1" : "Player 2");
+
+        // Pick TEAM_SIZE different Pokemon at random.
+        // A pick is rejected if its index was already used, or if its name matches a Pokemon already on this team.
+        int chosenIndices[TEAM_SIZE];
+        for (int teamSlot = 0; teamSlot < TEAM_SIZE; teamSlot++) {
+            int candidateIndex;
+            int isRepeat;
+            do {
+                candidateIndex = rand() % *pokemonCount;
+                isRepeat = 0;
+                for (int earlierSlot = 0; earlierSlot < teamSlot; earlierSlot++) {
+                    if (strcmp((*pokemons)[chosenIndices[earlierSlot]].name,
+                               (*pokemons)[candidateIndex].name) == 0) {
+                        isRepeat = 1;
+                    }
+                }
+            } while (isRepeat);
+
+            chosenIndices[teamSlot] = candidateIndex;
+            player->Pokemons[teamSlot] = (*pokemons)[candidateIndex];
+        }
+
+        // The spec sets the starting active index to 1.
+        player->currentIndex = 1;
+    }
+
+    // Player 1 starts at column 0, row 4. Player 2 starts at column 9, row 4.
+    player1->position.x = 0;
+    player1->position.y = 4;
+    player2->position.x = 9;
+    player2->position.y = 4;
+}
+
 int main(void) {
-    // Nothing is called from main yet. Game setup is added in a later step.
+    // Seed the random number generator with the current time, so each run picks different Pokemon.
+    srand((unsigned int)time(NULL));
+
+    Type types[ATTACKING_TYPE_COUNT];
+    Move *moves = NULL;
+    int moveCount = 0;
+    Pokemon *pokemons = NULL;
+    int pokemonCount = 0;
+    Player player1;
+    Player player2;
+
+    initialize(types, &moves, &moveCount, &pokemons, &pokemonCount, &player1, &player2);
+
+    // The game and memory cleanup are added in later steps.
     return 0;
 }
