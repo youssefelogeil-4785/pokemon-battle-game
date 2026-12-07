@@ -684,6 +684,13 @@ void game(Player *player1, Player *player2, RoundLog **history, int *historyCoun
     *historyCount = 0;
 }
 
+// Releases the Moves and Pokemons arrays that were allocated in the initialization functions.
+// Each array was allocated with one malloc call, so one free call releases each array.
+void freeMemory(Move *moves, Pokemon *pokemons) {
+    free(moves);
+    free(pokemons);
+}
+
 int main(void) {
     // Seed the random number generator with the current time, so each run picks different Pokemon.
     srand((unsigned int)time(NULL));
@@ -702,5 +709,7 @@ int main(void) {
 
     // Start the game. The history is freed inside game.
     game(&player1, &player2, &history, &historyCount);
+    // Release the moves and Pokemons arrays. The battle history was already freed inside game.
+    freeMemory(moves, pokemons);
     return 0;
 }
