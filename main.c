@@ -341,6 +341,67 @@ void printBoard(const Player *player1, const Player *player2) {
     printf("Distance: %d\n", calculateDistance(player1->position, player2->position));
 }
 
+// Works out the damage of one attack and subtracts it from the defender's HP.
+// The attack misses if the defender is further away than the move's range.
+// Returns the damage dealt, or 0 if the attack missed.
+int applyDamage(const Pokemon *attacker, Pokemon *defender, const Move *move, int distance) {
+    // An attack only hits if the defender is within the move's range.
+    if (distance > move->range) {
+        printf("%s is out of range! (distance %d, range %d)\n", move->name, distance, move->range);
+        return 0;
+    }
+
+    // Physical moves use attack and defense. Special moves use spAtk and spDef.
+    double attackStat;
+    double defenseStat;
+    if (move->category == PHYSICAL) {
+        attackStat = attacker->attack;
+        defenseStat = defender->defense;
+    } else {
+        attackStat = attacker->spAtk;
+        defenseStat = defender->spDef;
+    }
+
+    // Find how strongly the move's type hits the defender's first type.
+    double typeEffect1 = 1.0;
+    for (int effectIndex = 0; effectIndex < TYPE_EFFECT_COUNT; effectIndex++) {
+        if (strcmp(move->type.effects[effectIndex].defName, defender->types[0].name) == 0) {
+            typeEffect1 = move->type.effects[effectIndex].multiplier;
+            break;
+        }
+    }
+
+    // Do the same for the defender's second type. A single-type Pokemon has None there, which gives 1.0.
+    double typeEffect2 = 1.0;
+    for (int effectIndex = 0; effectIndex < TYPE_EFFECT_COUNT; effectIndex++) {
+        if (strcmp(move->type.effects[effectIndex].defName, defender->types[1].name) == 0) {
+            typeEffect2 = move->type.effects[effectIndex].multiplier;
+            break;
+        }
+    }
+
+    // Same-type attack bonus: 1.5 if the move's type matches one of the attacker's types, otherwise 1.0.
+    double sameTypeBonus = 1.0;
+    if (strcmp(move->type.name, attacker->types[0].name) == 0 ||
+        strcmp(move->type.name, attacker->types[1].name) == 0) {
+        sameTypeBonus = 1.5;
+    }
+
+    // damage = power * attack / defense * typeEffect1 * typeEffect2 * sameTypeBonus
+    // attackStat and defenseStat are doubles, so the division keeps its decimal part.
+    double damageAsDecimal = move->power * (attackStat / defenseStat) * typeEffect1 * typeEffect2 * sameTypeBonus;
+    int damage = (int)damageAsDecimal;
+
+    // Subtract the damage. HP never goes below 0.
+    defender->currentHP -= damage;
+    if (defender->currentHP < 0) {
+        defender->currentHP = 0;
+    }
+
+    printf("%s used %s for %d damage!\n", attacker->name, move->name, damage);
+    return damage;
+}
+
 int main(void) {
     // Seed the random number generator with the current time, so each run picks different Pokemon.
     srand((unsigned int)time(NULL));
