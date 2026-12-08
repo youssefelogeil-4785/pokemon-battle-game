@@ -1,9 +1,20 @@
 # pokemon-battle-game
-A text-based Pokémon strategy battle game in C, played on a 10×10 board with turn-based moves and type effectiveness.
+My final project for Computer Programming III. It's a Pokémon battle game you play in the terminal: two players each get 6 random Pokémon, walk around a 10×10 board and attack each other until one of them has no Pokémon left.
 
 ## How to compile
-Run this command in the project folder:
+Open a terminal in the project folder and run:
+```
 gcc -Wall -Werror -Wextra *.c -o project
+```
+
+**Why it's called `playRound` and not `round`:** the assignment names this function `round`, but C already has its own `round` function for rounding decimals, so using that name gives this error and the code won't compile:
+```
+error: conflicting types for built-in function 'round'; expected 'double(double)'
+```
+That's why I named it `playRound`. It works exactly like the `round` function in the assignment.
 
 ## How to run
-Run the program with the command written in the assignment: a dot, then a slash, then project. It starts the Pokemon battle, and the battle history is printed at the end.
+```
+./project
+```
+The battle starts straight away. Each round you pick an action (attack, change Pokémon or move), and at the end the winner and the whole battle history get printed.

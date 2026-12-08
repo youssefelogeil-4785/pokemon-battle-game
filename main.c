@@ -1,12 +1,7 @@
 #include <stdlib.h>
-#include <time.h>
-#include "structs.h"
-#include "functions.h"
+#include "pokemon.h"
 
 int main(void) {
-    // Seed the random number generator with the current time, so each run picks different Pokemon.
-    srand((unsigned int)time(NULL));
-
     Type types[ATTACKING_TYPE_COUNT];
     Move *moves = NULL;
     int moveCount = 0;
@@ -17,11 +12,11 @@ int main(void) {
     RoundLog *history = NULL;
     int historyCount = 0;
 
-    initialize(types, &moves, &moveCount, &pokemons, &pokemonCount, &player1, &player2);
+    int status = initialize(types, &moves, &moveCount, &pokemons, &pokemonCount, &player1, &player2);
+    if (status == 0) {  // the game only starts if everything loaded
+        status = game(&player1, &player2, &history, &historyCount);
+    }
 
-    // Start the game. The history is freed inside game.
-    game(&player1, &player2, &history, &historyCount);
-    // Release the moves and Pokemons arrays. The battle history was already freed inside game.
     freeMemory(moves, pokemons);
-    return 0;
+    return status;
 }

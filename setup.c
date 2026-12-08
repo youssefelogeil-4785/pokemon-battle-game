@@ -1,286 +1,205 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "structs.h"
-#include "functions.h"
+#include <time.h>
+#include "pokemon.h"
 
-// Loads types.txt into the types array.
-// The file has 18 blocks. Each block starts with an attacking type name,
-// followed by 18 lines with a defending type name and a multiplier.
-void initializeTypes(Type types[]) {
+int countLines(char fileName[]) {  // opens the file, counts its lines and closes it, or gives -1 if it can't open it
+    FILE *file = fopen(fileName, "r");
+    if (file == NULL) {
+        printf("Error: could not open %s\n", fileName);
+        return -1;
+    }
+
+    char line[256];
+    int lineCount = 0;
+    while (fgets(line, sizeof(line), file) != NULL) {  // every fgets call reads one line
+        lineCount++;
+    }
+    fclose(file);
+    return lineCount;
+}
+
+void findType(Type types[], char typeName[], Type *foundType) {  // copies the type with this name out of the type chart
+    for (int typeIndex = 0; typeIndex < ATTACKING_TYPE_COUNT; typeIndex++) {
+        if (strcmp(types[typeIndex].name, typeName) == 0) {
+            *foundType = types[typeIndex];
+            return;
+        }
+    }
+}
+
+int initializeTypes(Type types[]) {  // every type in types.txt is its name followed by 18 lines of "defender multiplier"
     FILE *file = fopen("types.txt", "r");
     if (file == NULL) {
         printf("Error: could not open types.txt\n");
-        exit(EXIT_FAILURE);
+        return 1;
     }
 
     for (int typeIndex = 0; typeIndex < ATTACKING_TYPE_COUNT; typeIndex++) {
-        // Read the attacking type name, such as "Normal".
-        // %19s reads at most 19 characters, leaving room for the end-of-string character.
-        if (fscanf(file, "%19s", types[typeIndex].name) != 1) {
-            printf("Error: could not read an attacking type name from types.txt\n");
+        Type *type = &types[typeIndex];
+        if (fscanf(file, "%19s", type->name) != 1) {
+            printf("Error: could not read types.txt\n");
             fclose(file);
-            exit(EXIT_FAILURE);
+            return 1;
         }
 
-        // Read the 18 defending types and their multipliers, such as "Fire 0.5".
         for (int effectIndex = 0; effectIndex < ATTACKING_TYPE_COUNT; effectIndex++) {
-            TypeEffect *effect = &types[typeIndex].effects[effectIndex];
-            strcpy(effect->atkName, types[typeIndex].name);
+            TypeEffect *effect = &type->effects[effectIndex];
+            strcpy(effect->atkName, type->name);
             if (fscanf(file, "%19s %lf", effect->defName, &effect->multiplier) != 2) {
-                printf("Error: could not read a type effect from types.txt\n");
+                printf("Error: could not read types.txt\n");
                 fclose(file);
-                exit(EXIT_FAILURE);
+                return 1;
             }
         }
 
-        // Add the None defender, which has multiplier 1.0 against every attacking type.
-        TypeEffect *noneEffect = &types[typeIndex].effects[ATTACKING_TYPE_COUNT];
-        strcpy(noneEffect->atkName, types[typeIndex].name);
+        TypeEffect *noneEffect = &type->effects[ATTACKING_TYPE_COUNT];  // the last slot is None, which always does normal damage
+        strcpy(noneEffect->atkName, type->name);
         strcpy(noneEffect->defName, "None");
         noneEffect->multiplier = 1.0;
     }
 
     fclose(file);
+    return 0;
 }
 
-// Loads moves.txt into a Move array allocated with malloc.
-// The file is read twice: first to count the lines, then to load the moves.
-// The array size is set by the line count, so the number of moves is never fixed in code.
-void initializeMoves(Move **moves, int *moveCount, const Type types[]) {
-    FILE *file = fopen("moves.txt", "r");
+int initializeMoves(Move **moves, int *moveCount, Type types[]) {  // every line of moves.txt is one move
+    *moveCount = countLines("moves.txt");
+    if (*moveCount == -1) {
+        return 1;
+    }
+
+    *moves = malloc(*moveCount * sizeof(Move));  // one Move for every line of the file
+    if (*moves == NULL) {
+        printf("Error: not enough memory for the moves\n");
+        return 1;
+    }
+
+    FILE *file = fopen("moves.txt", "r");  // opened again so reading starts from the first line
     if (file == NULL) {
         printf("Error: could not open moves.txt\n");
-        exit(EXIT_FAILURE);
+        return 1;
     }
 
-    // First pass: count the lines in the file.
-    char lineBuffer[256];
-    *moveCount = 0;
-    while (fgets(lineBuffer, sizeof(lineBuffer), file) != NULL) {
-        (*moveCount)++;
-    }
-
-    // Go back to the start of the file for the second pass.
-    rewind(file);
-
-    // Allocate exactly one Move for each line.
-    *moves = malloc((size_t)*moveCount * sizeof(Move));
-    if (*moves == NULL) {
-        printf("Error: could not allocate memory for moves\n");
-        fclose(file);
-        exit(EXIT_FAILURE);
-    }
-
-    // Second pass: read each line into one Move.
     for (int moveIndex = 0; moveIndex < *moveCount; moveIndex++) {
         Move *move = &(*moves)[moveIndex];
         char typeName[TYPE_NAME_LENGTH];
         char categoryName[TYPE_NAME_LENGTH];
-
-        // Each line has four values: name, type, category, and power, such as "Pound Normal Physical 40.0".
-        // %49s reads at most 49 characters, leaving room for the end-of-string character.
         if (fscanf(file, "%49s %19s %19s %lf", move->name, typeName, categoryName, &move->power) != 4) {
-            printf("Error: could not read a move from moves.txt\n");
+            printf("Error: could not read moves.txt\n");
             fclose(file);
-            exit(EXIT_FAILURE);
+            return 1;
         }
+        findType(types, typeName, &move->type);
 
-        // Find the Type with this name and copy it into the move.
-        int typeFound = 0;
-        for (int typeIndex = 0; typeIndex < ATTACKING_TYPE_COUNT; typeIndex++) {
-            if (strcmp(types[typeIndex].name, typeName) == 0) {
-                move->type = types[typeIndex];
-                typeFound = 1;
-                break;
-            }
-        }
-        if (!typeFound) {
-            printf("Error: unknown move type in moves.txt: %s\n", typeName);
-            fclose(file);
-            exit(EXIT_FAILURE);
-        }
-
-        // Set the category and its range: Physical moves reach 2 cells, Special moves reach 4.
-        if (strcmp(categoryName, "Physical") == 0) {
+        if (strcmp(categoryName, "Physical") == 0) {  // physical moves reach 2 cells and special moves reach 4
             move->category = PHYSICAL;
             move->range = 2;
-        } else if (strcmp(categoryName, "Special") == 0) {
+        } else {
             move->category = SPECIAL;
             move->range = 4;
-        } else {
-            printf("Error: unknown move category in moves.txt: %s\n", categoryName);
-            fclose(file);
-            exit(EXIT_FAILURE);
         }
     }
 
     fclose(file);
+    return 0;
 }
 
-// Loads pokemon.txt into a Pokemon array allocated with malloc.
-// The file is read twice: first to count the lines, then to load the Pokemon.
-// Each Pokemon also gets four different moves chosen at random from allMoves.
-void initializePokemons(Pokemon **pokemons, int *pokemonCount, const Type types[], const Move allMoves[], int moveCount) {
-    FILE *file = fopen("pokemon.txt", "r");
+int initializePokemons(Pokemon **pokemons, int *pokemonCount, Type types[], Move allMoves[], int moveCount) {  // every line of pokemon.txt is one Pokemon
+    *pokemonCount = countLines("pokemon.txt");
+    if (*pokemonCount == -1) {
+        return 1;
+    }
+
+    *pokemons = malloc(*pokemonCount * sizeof(Pokemon));  // one Pokemon for every line of the file
+    if (*pokemons == NULL) {
+        printf("Error: not enough memory for the Pokemon\n");
+        return 1;
+    }
+
+    FILE *file = fopen("pokemon.txt", "r");  // opened again so reading starts from the first line
     if (file == NULL) {
         printf("Error: could not open pokemon.txt\n");
-        exit(EXIT_FAILURE);
+        return 1;
     }
 
-    // A Pokemon needs four different moves, so there must be at least four moves to choose from.
-    if (moveCount < MOVE_COUNT) {
-        printf("Error: at least %d moves are needed\n", MOVE_COUNT);
-        fclose(file);
-        exit(EXIT_FAILURE);
-    }
-
-    // First pass: count the lines in the file.
-    char lineBuffer[256];
-    *pokemonCount = 0;
-    while (fgets(lineBuffer, sizeof(lineBuffer), file) != NULL) {
-        (*pokemonCount)++;
-    }
-
-    // Go back to the start of the file for the second pass.
-    rewind(file);
-
-    // Allocate exactly one Pokemon for each line.
-    *pokemons = malloc((size_t)*pokemonCount * sizeof(Pokemon));
-    if (*pokemons == NULL) {
-        printf("Error: could not allocate memory for pokemons\n");
-        fclose(file);
-        exit(EXIT_FAILURE);
-    }
-
-    // Second pass: read each line into one Pokemon.
     for (int pokemonIndex = 0; pokemonIndex < *pokemonCount; pokemonIndex++) {
         Pokemon *pokemon = &(*pokemons)[pokemonIndex];
-        char type1Name[TYPE_NAME_LENGTH];
-        char type2Name[TYPE_NAME_LENGTH];
-
-        // Each line has nine values: name, type 1, type 2, maxHP, attack, defense, spAtk, spDef, speed.
-        // %49s and %19s keep each word inside its buffer. %d reads a whole number.
-        if (fscanf(file, "%49s %19s %19s %d %d %d %d %d %d",
-                   pokemon->name, type1Name, type2Name,
+        char firstTypeName[TYPE_NAME_LENGTH];
+        char secondTypeName[TYPE_NAME_LENGTH];
+        if (fscanf(file, "%49s %19s %19s %d %d %d %d %d %d", pokemon->name, firstTypeName, secondTypeName,
                    &pokemon->maxHP, &pokemon->attack, &pokemon->defense,
                    &pokemon->spAtk, &pokemon->spDef, &pokemon->speed) != 9) {
-            printf("Error: could not read a Pokemon from pokemon.txt\n");
+            printf("Error: could not read pokemon.txt\n");
             fclose(file);
-            exit(EXIT_FAILURE);
+            return 1;
         }
-
-        // A new Pokemon starts with full health.
         pokemon->currentHP = pokemon->maxHP;
 
-        // Find the first type in the chart and copy it into the first type slot.
-        int type1Found = 0;
-        for (int typeIndex = 0; typeIndex < ATTACKING_TYPE_COUNT; typeIndex++) {
-            if (strcmp(types[typeIndex].name, type1Name) == 0) {
-                pokemon->types[0] = types[typeIndex];
-                type1Found = 1;
-                break;
-            }
-        }
-        if (!type1Found) {
-            printf("Error: unknown Pokemon type in pokemon.txt: %s\n", type1Name);
-            fclose(file);
-            exit(EXIT_FAILURE);
-        }
-
-        // A dash for type 2 means no second type. That slot gets the name None.
-        // None has no chart of its own, because it is never used as an attacker.
-        if (strcmp(type2Name, "-") == 0) {
+        findType(types, firstTypeName, &pokemon->types[0]);
+        if (strcmp(secondTypeName, "-") == 0) {  // a dash means the Pokemon only has one type
             strcpy(pokemon->types[1].name, "None");
         } else {
-            int type2Found = 0;
-            for (int typeIndex = 0; typeIndex < ATTACKING_TYPE_COUNT; typeIndex++) {
-                if (strcmp(types[typeIndex].name, type2Name) == 0) {
-                    pokemon->types[1] = types[typeIndex];
-                    type2Found = 1;
-                    break;
-                }
-            }
-            if (!type2Found) {
-                printf("Error: unknown Pokemon type in pokemon.txt: %s\n", type2Name);
-                fclose(file);
-                exit(EXIT_FAILURE);
-            }
+            findType(types, secondTypeName, &pokemon->types[1]);
         }
 
-        // Choose four different moves at random.
-        // rand() % moveCount gives a number from 0 to moveCount minus 1.
-        // If a number was already picked for this Pokemon, pick again.
-        int chosenMoveIndices[MOVE_COUNT];
-        for (int moveSlot = 0; moveSlot < MOVE_COUNT; moveSlot++) {
-            int candidateIndex;
-            int isRepeat;
+        for (int moveSlot = 0; moveSlot < MOVE_COUNT; moveSlot++) {  // picks 4 random moves and tries again if a move is already taken
+            int randomIndex;
+            int alreadyTaken;
             do {
-                candidateIndex = rand() % moveCount;
-                isRepeat = 0;
+                randomIndex = rand() % moveCount;
+                alreadyTaken = 0;
                 for (int earlierSlot = 0; earlierSlot < moveSlot; earlierSlot++) {
-                    if (chosenMoveIndices[earlierSlot] == candidateIndex) {
-                        isRepeat = 1;
+                    if (strcmp(pokemon->moves[earlierSlot].name, allMoves[randomIndex].name) == 0) {
+                        alreadyTaken = 1;
                     }
                 }
-            } while (isRepeat);
-
-            chosenMoveIndices[moveSlot] = candidateIndex;
-            pokemon->moves[moveSlot] = allMoves[candidateIndex];
+            } while (alreadyTaken);
+            pokemon->moves[moveSlot] = allMoves[randomIndex];
         }
     }
 
     fclose(file);
+    return 0;
 }
 
-// Sets up the whole game: loads the three data files, then builds both players' teams.
-void initialize(Type types[], Move **moves, int *moveCount,
-                Pokemon **pokemons, int *pokemonCount,
-                Player *player1, Player *player2) {
-    // Load the type chart, the moves, and the Pokemon in that order.
-    initializeTypes(types);
-    initializeMoves(moves, moveCount, types);
-    initializePokemons(pokemons, pokemonCount, types, *moves, *moveCount);
+int initialize(Type types[], Move **moves, int *moveCount, Pokemon **pokemons, int *pokemonCount,
+               Player *player1, Player *player2) {  // loads the files, then gives both players a team and a starting cell
+    srand(time(NULL));
 
-    // Both players are handled the same way, so they are stored in an array of pointers.
-    Player *players[2];
-    players[0] = player1;
-    players[1] = player2;
+    if (initializeTypes(types) != 0 ||  // stops at the first file that fails, main frees anything already allocated
+        initializeMoves(moves, moveCount, types) != 0 ||
+        initializePokemons(pokemons, pokemonCount, types, *moves, *moveCount) != 0) {
+        return 1;
+    }
 
+    Player *players[2] = {player1, player2};
     for (int playerIndex = 0; playerIndex < 2; playerIndex++) {
         Player *player = players[playerIndex];
 
-        // Give each player a name: "Player 1" or "Player 2".
-        strcpy(player->name, playerIndex == 0 ? "Player 1" : "Player 2");
-
-        // Pick TEAM_SIZE different Pokemon at random.
-        // A pick is rejected if its index was already used, or if its name matches a Pokemon already on this team.
-        int chosenIndices[TEAM_SIZE];
-        for (int teamSlot = 0; teamSlot < TEAM_SIZE; teamSlot++) {
-            int candidateIndex;
-            int isRepeat;
+        for (int teamSlot = 0; teamSlot < TEAM_SIZE; teamSlot++) {  // picks 6 random Pokemon, comparing names since pokemon.txt has a few twice
+            int randomIndex;
+            int alreadyTaken;
             do {
-                candidateIndex = rand() % *pokemonCount;
-                isRepeat = 0;
+                randomIndex = rand() % *pokemonCount;
+                alreadyTaken = 0;
                 for (int earlierSlot = 0; earlierSlot < teamSlot; earlierSlot++) {
-                    if (strcmp((*pokemons)[chosenIndices[earlierSlot]].name,
-                               (*pokemons)[candidateIndex].name) == 0) {
-                        isRepeat = 1;
+                    if (strcmp(player->Pokemons[earlierSlot].name, (*pokemons)[randomIndex].name) == 0) {
+                        alreadyTaken = 1;
                     }
                 }
-            } while (isRepeat);
-
-            chosenIndices[teamSlot] = candidateIndex;
-            player->Pokemons[teamSlot] = (*pokemons)[candidateIndex];
+            } while (alreadyTaken);
+            player->Pokemons[teamSlot] = (*pokemons)[randomIndex];
         }
-
-        // The spec sets the starting active index to 1.
         player->currentIndex = 1;
     }
 
-    // Player 1 starts at column 0, row 4. Player 2 starts at column 9, row 4.
+    strcpy(player1->name, "Player 1");
+    strcpy(player2->name, "Player 2");
     player1->position.x = 0;
     player1->position.y = 4;
     player2->position.x = 9;
     player2->position.y = 4;
+    return 0;
 }
